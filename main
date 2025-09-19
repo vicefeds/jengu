@@ -1,0 +1,1622 @@
+if not game:IsLoaded() then
+	game.Loaded:Wait()
+end
+
+task.spawn(function()
+	for _, hl in ipairs(game:GetDescendants()) do
+		if hl:IsA("Highlight") then
+			hl:Destroy()
+		end
+	end
+end)
+
+if not getgenv().ConnectedFunction then
+	game:GetService("LogService").MessageOut:Connect(function(message, messageType)
+		if string.find(message, "attempt to index nil with 'status'") then
+			game:GetService("StarterGui"):SetCore("SendNotification", {Title="Error", Text="Can't parse JSON. Check the FAQ for solutions.", Duration=5})
+		end
+	end)
+	getgenv().ConnectedFunction = true
+end
+
+--var vi albe
+local Request = request or http_request or (http and http.request) or syn.request
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+
+local Player = Players.LocalPlayer
+local Mouse = Player:GetMouse()
+local UserInterface = Player:WaitForChild("PlayerGui"):WaitForChild("UserInterface")
+
+local Boards = game.Workspace.Boards
+
+local SelectedTool, TCFrameConnection
+local FlyConnection1, FlyConnection2
+local Animation, Animator, Tools
+local TeleportCooldowns = {}
+
+local JumpCooldown = 0.6
+local Time = 0
+local JIndex = 2
+local SwordP = false
+local LastJumpTime = 0
+local LastInteration = 0
+local FinalName = "Buyer"
+local GroupID = 9511290
+
+local MainFolder = "sense"
+local SubFolder = MainFolder .. "/stfobtb"
+local SettingsPath = SubFolder .. "/settings.json"
+
+local DefaultSettings = {
+	Prefix = "?",
+	Combat = {
+		Reach = {
+			CBring = false,
+			FTI = false,
+			ToolTeleport = false,
+			Range = 5,
+			Method = "Circle" 
+		},
+
+		TeleportKill = {
+			Enabled = false,
+			ViewTarget = true,
+			Target = nil,
+			AutoTP = false,
+			Duration = 0.276,
+			Offset = 0,
+			LockedKeybind = "q",
+			TPKeybind = "v"
+		},
+
+		Whitelist = {}
+	},
+
+	Character = {
+		Speed = {
+			Enabled = false,
+			Value = 0
+		},
+		HipHeight = {
+			Enabled = false,
+			Value = 0
+		},
+		Fly = {
+			Enabled = false,
+			Method = "ControlModule",
+			Speed = .2,
+		},
+		Aimbot = {
+			Enabled = false,
+			Range = 10,
+			TargetPart = "Right Arm",
+			Offset = 0,
+		},
+		Jumpbot = {
+			Enabled = false,
+			Range = 10
+		}
+	},
+
+	Visuals = {
+		BoardTransparency = false
+	},
+
+	Misc = {
+		SodaHitbox = false,
+		ExpandMap = false,
+		Gravity = 196,
+		ModDetection = {
+			Enabled = true,
+			Function = "Notify" -- Kick
+		},
+	},
+}
+
+local Settings = {}
+
+
+
+
+local successd, er = pcall(function()
+    local response
+    local done = false
+    task.spawn(function()
+        response = Request({Url = "https://discord-lookup-api-ecru.vercel.app/v1/user/" .. tostring(PolSec_UserId), Method = "GET"})
+        done = true
+    end)
+
+    local startTime = tick()
+    while not done and tick() - startTime < 5 do
+        task.wait()
+    end
+
+    if not done or not response then
+        -- return
+    end
+
+    local DiscordLookup = game:GetService("HttpService"):JSONDecode(response.Body)
+    local Username = DiscordLookup["raw"]["username"] or "Buyer"
+    local DisplayName = DiscordLookup["raw"]["global_name"] or "Buyer"
+
+    if Username and DisplayName == Username then
+        FinalName = " " .. Username
+    else
+        FinalName = DisplayName .. " (@" .. Username .. ")"
+    end
+end)
+
+local Fly = function(bool)
+	if not bool then
+		pcall(function()
+			Settings.Character.Fly.Enabled = false
+			local Root = Player.Character:FindFirstChild("HumanoidRootPart")
+			local Humanoid = Player.Character:FindFirstChild("Humanoid")
+			if Root then
+				local BodyVelocity = Root:FindFirstChild("F_BodyVelocity")
+				local BodyGyro = Root:FindFirstChild("F_BodyGyro") 
+				if BodyVelocity then BodyVelocity:Destroy() end
+				if BodyGyro then BodyGyro:Destroy() end
+				if Humanoid then Humanoid.PlatformStand = false end
+			end
+			if FlyConnection1 then FlyConnection1:Disconnect() end
+			if FlyConnection2 then FlyConnection2:Disconnect() end
+		end)
+	elseif bool then
+		Settings.Character.Fly.Enabled = true
+
+		local Root = Player.Character:FindFirstChild("HumanoidRootPart")
+		local ControlModule, Direction
+		if not Root then return end
+		local Camera = game.workspace.CurrentCamera
+		local V3 = Vector3.new()
+		local V3_Zero = Vector3.new(0, 0, 0)
+		local V3_INF = Vector3.new(9e9, 9e9, 9e9)
+
+		local BodyVelocity = Instance.new("BodyVelocity")
+		BodyVelocity.Name = "F_BodyVelocity"
+		BodyVelocity.Parent = Root
+		BodyVelocity.MaxForce = V3_Zero
+		BodyVelocity.Velocity = V3_Zero
+
+		local BodyGyro = Instance.new("BodyGyro")
+		BodyGyro.Name = "F_BodyGyro"
+		BodyGyro.Parent = Root
+		BodyGyro.MaxTorque = V3_INF
+		BodyGyro.P = 1000
+		BodyGyro.D = 50
+
+		FlyConnection1 = Player.CharacterAdded:Connect(function(character)
+			local NewRoot = Player.Character:FindFirstChild("HumanoidRootPart")
+			if NewRoot then
+				local BodyVelocity = Instance.new("BodyVelocity")
+				BodyVelocity.Name = "F_BodyVelocity"
+				BodyVelocity.Parent = NewRoot
+				BodyVelocity.MaxForce = V3_Zero
+				BodyVelocity.Velocity = V3_Zero
+
+				local BodyGyro = Instance.new("BodyGyro")
+				BodyGyro.Name = "F_BodyGyro"
+				BodyGyro.Parent = NewRoot
+				BodyGyro.MaxTorque = V3_INF
+				BodyGyro.p = 1000
+				BodyGyro.D = 50
+			end
+		end)
+		FlyConnection2 = RunService.RenderStepped:Connect(function()
+			Root = Player.Character:FindFirstChild("HumanoidRootPart")
+			Camera = game.Workspace.CurrentCamera
+			local Humanoid = Player.Character:FindFirstChild("Humanoid")
+			if Humanoid and Root and Root:FindFirstChild("F_BodyVelocity") and Root:FindFirstChild("F_BodyGyro") then
+				local Velocity = Root:FindFirstChild("F_BodyVelocity")
+				local Gyro = Root:FindFirstChild("F_BodyGyro")
+
+				Velocity.MaxForce = V3_INF
+				Gyro.MaxTorque = V3_INF
+				Humanoid.PlatformStand = true
+
+				Gyro.CFrame = Camera.CFrame
+				Velocity.Velocity = V3_Zero
+
+				if Settings.Character.Fly.Method == "ControlModule" then
+					ControlModule = require(Player.PlayerScripts:WaitForChild("PlayerModule"):WaitForChild("ControlModule"))
+					Direction = ControlModule:GetMoveVector()
+				else
+					Direction = Player.Character:WaitForChild("Humanoid").MoveDirection
+				end
+
+				local Speed = Settings.Character.Fly.Speed * 50
+
+				Velocity.Velocity = Velocity.Velocity + Camera.CFrame.RightVector * (Direction.X * Speed)
+				Velocity.Velocity = Velocity.Velocity - Camera.CFrame.LookVector * (Direction.Z * Speed)
+			end
+		end)
+	end
+end
+
+local GetMapSize = function(plrs)
+	local size = 150 + (plrs * 10)
+	return Vector3.new(size, 10, size)
+end
+
+local GetText = function(emoji)
+	if emoji == "MainName" then
+		return game:HttpGet("https://raw.githubusercontent.com/jjengu/scripts/refs/heads/main/private/name.txt"):gsub("%s+", "")
+	else
+		return game:HttpGet("https://raw.githubusercontent.com/jjengu/Random/main/" .. tostring(emoji)):gsub("%s+", "")
+	end
+end
+
+local MoneyEmoji = GetText("MoneyEmoji")
+
+local isOutsideSafeZone = function(position)
+	local outside = position.X < -33.55 or position.X > 33.55
+		or position.Y < 0 or position.Y > 100
+		or position.Z < -33.55 or position.Z > 33.55
+	return outside
+end
+
+local SaveSettings = function()
+	if writefile then
+		writefile(SettingsPath, game:GetService("HttpService"):JSONEncode(Settings))
+	else
+		--error("writefile function is not available")
+	end
+end
+
+local MergeTables = function(original, new)
+	for key, value in pairs(new) do
+		if typeof(value) == "table" then
+			if typeof(original[key]) ~= "table" then
+				original[key] = {}
+			end
+			for nestedKey, nestedValue in pairs(value) do
+				original[key][nestedKey] = nestedValue
+			end
+		else
+			original[key] = value
+		end
+	end
+end
+
+local LoadSettings = function()
+	if isfile(SettingsPath) and readfile then
+		local LoadedSettings = game:GetService("HttpService"):JSONDecode(readfile(SettingsPath))
+		MergeTables(Settings, LoadedSettings)
+	else
+		--error("readfile or isfile function is not available or file does not exist")
+	end
+end
+
+if makefolder and writefile and isfolder and isfile and readfile then
+	if not isfolder(MainFolder) then
+		makefolder(MainFolder)
+	end
+
+	if not isfolder(SubFolder) then
+		makefolder(SubFolder)
+	end
+
+	if not isfile(SettingsPath) then
+		Settings = DefaultSettings
+		SaveSettings()
+	else
+		Settings = DefaultSettings
+		LoadSettings()
+	end
+else
+	--error("File operations are not supported in this environment.")
+end
+
+local EquipSword = function(sword)
+	ReplicatedStorage.Remotes:WaitForChild("EquipSword"):FireServer(sword)
+end
+
+local UnequipSword = function(sword)
+	ReplicatedStorage.Remotes:WaitForChild("UnequipSword"):FireServer(sword)
+end
+
+local UnequipTools = function()
+	JIndex = 2
+	for _, tool in ipairs(Player.Character:GetChildren()) do
+		if tool:IsA("Tool") then
+			if tool:FindFirstChild("SwordScript") then
+				UnequipSword(tool.Name)
+				task.wait()
+				EquipSword(tool.Name)
+			end
+		end
+	end
+end
+
+local PlayAnimation = function(enable, id, pause, time, priority)
+	if enable then
+		Animation = Instance.new("Animation")
+		Animation.AnimationId = "rbxassetid://" .. tostring(id)
+		Animator = Player.Character:FindFirstChildOfClass("Humanoid"):LoadAnimation(Animation)
+		Animator.Priority = priority or Enum.AnimationPriority.Movement
+		Animator:Play()
+		if pause then
+			task.spawn(function()
+				task.wait(time)
+				if Animator then
+					Animator:AdjustSpeed(0)
+				end
+			end)
+		end
+	else
+		local IgnoreIds = {"180435792", "180435571", "125750702", "180436148", "180435792"}
+
+		for _, anim in pairs(Player.Character:FindFirstChild("Humanoid"):GetPlayingAnimationTracks()) do
+			anim:Stop()
+			anim:Destroy()
+		end
+
+
+		if Animator then
+			Animator:Stop()
+			Animation:Destroy()
+			Animation = nil
+			Animator = nil
+		end
+	end
+end
+
+local ResetAll = function()
+	SwordP = false
+	PlayAnimation(false)
+	UnequipTools()
+	Character.Humanoid:UnequipTools()
+end
+
+local OnCharacter = function(c)
+	c:WaitForChild("Humanoid")
+	if Settings.Character.HipHeight.Enabled then
+		c.Humanoid.HipHeight = Settings.Character.HipHeight.Value
+	end
+	ResetAll()
+	task.wait(.5)
+	Fly(Settings.Character.Fly.Enabled)
+end
+
+local Jump = function()
+	local Character = Player.Character
+	if not Character or not Character:FindFirstChild("HumanoidRootPart") or not Character:FindFirstChild("Humanoid") then
+		return
+	end
+
+	local CurrentTime = tick()
+	if CurrentTime - LastJumpTime < JumpCooldown then
+		return
+	end
+
+	local ClosestDistance = Settings.Character.Jumpbot.Range
+
+	for _, v in ipairs(Players:GetPlayers()) do
+		if v ~= Player and v.Character and v.Character:FindFirstChild("HumanoidRootPart") and v.Character:FindFirstChild("Humanoid").Jump then
+			local Distance = (Character.HumanoidRootPart.Position - v.Character.HumanoidRootPart.Position).Magnitude
+			if Distance < ClosestDistance then
+				Character.Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+				LastJumpTime = CurrentTime
+				break
+			end
+		end
+	end
+end
+
+local Look = function()
+	local Character = Player.Character
+	if not Character or not Character:FindFirstChild("HumanoidRootPart") or not Character:FindFirstChild("Humanoid") then
+		return
+	end
+
+	local ClosestTarget = nil
+	local ClosestDistance = Settings.Character.Aimbot.Range
+
+	for _, v in ipairs(Players:GetPlayers()) do
+		if v ~= Player and v.Character and v.Character:FindFirstChild("HumanoidRootPart") and v.Character:FindFirstChild("Humanoid").Health ~= 0 then
+			local Distance = (Character.HumanoidRootPart.Position - v.Character.HumanoidRootPart.Position).Magnitude
+			if Distance < ClosestDistance then
+				ClosestDistance = Distance
+				ClosestTarget = v.Character:FindFirstChild(Settings.Character.Aimbot.TargetPart)
+			end
+		end
+	end
+
+	if ClosestTarget then
+		local CharacterPosition = Character.HumanoidRootPart.Position
+		local TargetPosition = ClosestTarget.Position
+		local NewVector = Vector3.new(TargetPosition.X, CharacterPosition.Y, TargetPosition.Z)
+		Character.HumanoidRootPart.CFrame = CFrame.new(CharacterPosition, NewVector + Vector3.new(Settings.Character.Aimbot.Offset, 0, 0))
+	end
+end
+
+local Notify = function(message, settings)
+	local CurrentTime = tick()
+	if CurrentTime - LastInteration >= 1 then
+		settings = settings or {}
+		local NTemplate = game:GetService("ReplicatedFirst").Prod.NotificationHandler.Notification:Clone()
+		local Font = settings.Font or Enum.Font.SourceSansBold
+		local TextSize = game:GetService("TextService"):GetTextSize(message, 16, Font, Vector2.new(1000), 30)
+		local NotifSize = UDim2.fromOffset(TextSize.X + 30, 30)
+
+		NTemplate.Font = Font
+		NTemplate.Text = message
+		NTemplate.Size = UDim2.fromOffset(NotifSize.X.Offset, 0)
+		NTemplate.TextColor3 = Color3.new(1, 1, 1)
+		NTemplate.TextStrokeTransparency = 1
+
+		local Colors = {
+			gold = Color3.fromRGB(255, 189, 56),
+			red = Color3.fromRGB(255, 79, 79),
+			green = Color3.fromRGB(143, 255, 112),
+			orange = Color3.fromRGB(255, 160, 82)
+		}
+
+		local BackgroundColor = Colors[settings.Color] or Color3.new(0.188, 0.188, 0.188)
+		NTemplate.BackgroundColor3 = BackgroundColor
+
+		TweenService:Create(NTemplate, TweenInfo.new(0.35), {
+			Size = NotifSize,
+			TextTransparency = 0,
+			TextStrokeTransparency = 0.8,
+			BackgroundTransparency = 0
+		}):Play()
+
+		TweenService:Create(NTemplate.Shadow, TweenInfo.new(1), {
+			ImageTransparency = 0.25
+		}):Play()
+
+		NTemplate.Parent = UserInterface.Notifications
+
+		task.delay(settings.Time or 5, function()
+			TweenService:Create(NTemplate, TweenInfo.new(1), {
+				TextTransparency = 1,
+				TextStrokeTransparency = 1,
+				BackgroundTransparency = 1
+			}):Play()
+
+			TweenService:Create(NTemplate.Shadow, TweenInfo.new(1), {
+				ImageTransparency =1
+			}):Play()
+
+			task.wait(1)
+			NTemplate:Destroy()
+		end)
+	end
+end
+
+local FindPlayer = function(starting)
+	starting = starting:lower()
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player.Name:lower():sub(1, #starting) == starting then
+			return player
+		end
+	end
+	return nil
+end
+
+local GetStats = function(player)
+	if UserInterface.Menus:FindFirstChild("StatFinder") then
+		UserInterface.Menus:FindFirstChild("StatFinder"):Destroy()
+	end
+	local StatFinder_UI = UserInterface.Menus:FindFirstChild("UpdateLog"):Clone()
+	local SelectedFrame = nil
+	StatFinder_UI.Name = "StatFinder"
+	StatFinder_UI.Parent = UserInterface.Menus
+	StatFinder_UI.Top.Title.Text = "Stat Finder"
+	StatFinder_UI.AnchorPoint = Vector2.new(0.5, 0.5)
+	StatFinder_UI.Position = UDim2.new(0.5, 0, 1.2, 0)
+	StatFinder_UI.Visible = false
+	StatFinder_UI.Content.Pages.VersionFrame.CanvasSize = UDim2.new(0, 0, 0, 9999)
+
+	StatFinder_UI.Content.Pages.UIPageLayout:Destroy()
+	StatFinder_UI.Content.Loading:Destroy()
+
+	for _, button in ipairs(StatFinder_UI.Selector:GetChildren()) do
+		if button:IsA("TextButton") then
+			button.Text = MoneyEmoji
+		end
+	end
+
+	for _, frame in ipairs(StatFinder_UI.Content.Pages:GetChildren()) do
+		if frame:IsA("ScrollingFrame") then
+			if not SelectedFrame then
+				SelectedFrame = frame
+			else
+				frame:Destroy()
+			end
+		end
+	end
+
+	for _, child in ipairs(StatFinder_UI.Content.Pages.VersionFrame:GetChildren()) do
+		if not child:IsA("UIListLayout") and child.Name ~= "Title" then
+			child:Destroy()
+		end
+	end
+
+	local SetTitle = function(text)
+		StatFinder_UI.Content.Pages.VersionFrame.Title.Text = text
+	end 
+
+	local CreateSection = function(text)
+		local TextLabel = Instance.new("TextLabel", StatFinder_UI.Content.Pages.VersionFrame)
+		local Frame = Instance.new("Frame", TextLabel)
+
+		TextLabel.Name = text
+		TextLabel.Text = text
+		TextLabel.ZIndex = 2
+		TextLabel.TextSize = 20
+		TextLabel.TextStrokeTransparency = 0.8
+		TextLabel.BackgroundTransparency = 1
+		TextLabel.Size = UDim2.new(1, -20, 0, 25)
+		TextLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+		TextLabel.TextXAlignment = Enum.TextXAlignment.Left
+		TextLabel.FontFace = Font.new("rbxasset://fonts/families/SourceSansPro.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+
+		Frame.Name = "Line"
+		Frame.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		Frame.BorderSizePixel = 0
+		Frame.Position = UDim2.new(0, 0, 1, 0)
+		Frame.Size = UDim2.new(1, 0, 0, 1)
+		Frame.ZIndex = 2
+	end
+
+	local CreateNote = function(text)
+		local TextLabel = Instance.new("TextLabel", StatFinder_UI.Content.Pages.VersionFrame)
+		TextLabel.Name = "Note"
+		TextLabel.Text = "· " .. text
+		TextLabel.Size = UDim2.new(1, -30, 0, 15)
+		TextLabel.BackgroundTransparency = 1
+		TextLabel.BackgroundColor3 = Color3.fromRGB(163, 162, 165)
+		TextLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+		TextLabel.ZIndex = 2
+		TextLabel.TextXAlignment = Enum.TextXAlignment.Left
+		TextLabel.TextSize = 16
+		TextLabel.FontFace = Font.new("rbxasset://fonts/families/SourceSansPro.json", Enum.FontWeight.Regular, Enum.FontStyle.Italic)
+
+		return TextLabel
+	end
+
+	local ShowUI = function()
+		StatFinder_UI.Visible = true
+		TweenService:Create(StatFinder_UI, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Position = UDim2.new(0.5, 0, 0.5, 0)
+		}):Play()
+	end
+
+	local HideUI = function()
+		TweenService:Create(StatFinder_UI, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			Position = UDim2.new(0.5, 0, 5.2, 0)
+		}):Play()
+		task.wait(0.8)
+		StatFinder_UI.Visible = false
+	end
+
+	local GetLevel = function(player)
+		local player = Players:FindFirstChild(player)
+
+		if not player or not player:FindFirstChild("leaderstats") or not player.leaderstats:FindFirstChild("XP") then
+			return nil
+		end
+
+		local XP = player.leaderstats.XP.Value
+		local level = 0
+		local xp_needed = 250
+
+		while XP >= xp_needed do
+			XP = XP - xp_needed
+			level = level + 1
+			xp_needed = xp_needed + 250
+		end
+
+		return level
+	end
+
+	local GetPlatform = function(player)
+		if not player or not ReplicatedStorage:FindFirstChild("Remotes") or not ReplicatedStorage.Remotes:FindFirstChild("GetPlatform") then
+			return "Unknown"
+		end
+
+		return ReplicatedStorage.Remotes.GetPlatform:InvokeServer(player)
+	end
+
+	local SecondsToHours = function(seconds)
+		return math.floor(seconds / 3600)
+	end
+
+	ShowUI()
+	SetTitle(player.Name .. "'s Stats")
+
+	CreateSection("Misc")
+	local Device =  CreateNote("Device:  " .. GetPlatform(player))
+	if ReplicatedStorage.Remotes.Clans.GetClanInfo:InvokeServer(player.Clan.Value).Name ~= nil then
+		local Clan = CreateNote("Clan: " .. ReplicatedStorage.Remotes.Clans.GetClanInfo:InvokeServer(player.Clan.Value).Name .. " (" .. player.Clan.Value .. ")")
+	else
+		local Clan = CreateNote("Clan: None")
+	end
+	local MPCT = CreateNote("MPCumulativeTime: " .. player.Misc.MPCumulativeTime.Value)
+	local MPTokens = CreateNote("MPTokens: " .. player.Misc.MPTokens.Value)
+	local TPTime = CreateNote("TotalPlaytime: " .. player.Misc.TotalPlaytime.Value)
+
+	CreateSection("Leaderstats")
+	local BestTime = CreateNote("Best Time: " .. player.leaderstats:FindFirstChild("Best Time").Value)
+	local Kills = CreateNote("Kills: " .. player.leaderstats.Kills.Value)
+	local Streak = CreateNote("Streak: " .. player.leaderstats.Streak.Value)
+	local Tokens = CreateNote("Tokens: " .. player.leaderstats.Tokens.Value)
+	local XPLevel = CreateNote("XP/Level: " .. player.leaderstats.XP.Value .. " (LV. " .. GetLevel(player.Name) .. ")")
+
+	CreateSection("Passes")
+	local HackerSword = CreateNote("hacker sword: " .. tostring(ReplicatedStorage.Remotes.GetGamePassAsync:InvokeServer(player.UserId, 14807286)))
+	local AuroraBorealis = CreateNote("aurora borealis: " .. tostring(ReplicatedStorage.Remotes.GetGamePassAsync:InvokeServer(player.UserId, 14916295)))
+	local ObamaBlade = CreateNote("obama blade: " .. tostring(ReplicatedStorage.Remotes.GetGamePassAsync:InvokeServer(player.UserId, 14962848)))
+	local DodgeSword = CreateNote("dodge sword: " .. tostring(ReplicatedStorage.Remotes.GetGamePassAsync:InvokeServer(player.UserId, 15079647)))
+	local VIP = CreateNote("vip (ur cool): " .. tostring(ReplicatedStorage.Remotes.GetGamePassAsync:InvokeServer(player.UserId, 15289318)))
+	local RGBSaber = CreateNote("rgb saber: " .. tostring(ReplicatedStorage.Remotes.GetGamePassAsync:InvokeServer(player.UserId, 15377715)))
+	local OpenCapsules = CreateNote("open capsules faster: " .. tostring(ReplicatedStorage.Remotes.GetGamePassAsync:InvokeServer(player.UserId, 16435217)))
+	local SuperSupporter = CreateNote("super supporter: " .. tostring(ReplicatedStorage.Remotes.GetGamePassAsync:InvokeServer(player.UserId, 16885610)))
+
+	player.Misc.MPCumulativeTime.Changed:Connect(function()
+		MPCT.Text = "· MPCumulativeTime: " .. player.Misc.MPCumulativeTime.Value
+	end)
+	player.Misc.MPTokens.Changed:Connect(function()
+		MPTokens.Text = "· MPTokens: " .. player.Misc.MPTokens.Value
+	end)
+	player.Misc.TotalPlaytime.Changed:Connect(function()
+		local Time = SecondsToHours(player.Misc.TotalPlaytime.Value)
+		if Time == 1 then
+			TPTime.Text = "· TotalPlaytime: " .. Time .. " Hour (" .. player.Misc.TotalPlaytime.Value .. ")"
+		else
+			TPTime.Text = "· TotalPlaytime: " .. Time .. " Hours (" .. player.Misc.TotalPlaytime.Value .. ")"
+		end
+	end)
+	player.leaderstats:FindFirstChild("Best Time").Changed:Connect(function()
+		BestTime.Text = "· Best Time: " .. player.leaderstats:FindFirstChild("Best Time").Value
+	end)
+	player.leaderstats.Kills.Changed:Connect(function()
+		Kills.Text = "· Kills: " .. player.leaderstats.Kills.Value
+	end)
+	player.leaderstats.Streak.Changed:Connect(function()
+		Streak.Text = "· Streak: " .. player.leaderstats.Streak.Value
+	end)
+	player.leaderstats.Tokens.Changed:Connect(function()
+		Tokens.Text = "· Tokens: " .. player.leaderstats.Tokens.Value
+	end)
+	player.leaderstats.XP.Changed:Connect(function()
+		XPLevel.Text = "· XP/Level: " .. player.leaderstats.XP.Value .. " (LV. " .. GetLevel(player.Name) .. ")"
+	end)
+
+	StatFinder_UI.Top.Close.Activated:Connect(function()
+		HideUI()
+		StatFinder_UI:Destroy()
+	end)
+end
+
+local Whitelist = function(PlayerName, All)
+	local Player = FindPlayer(PlayerName)
+	if Player then
+		if not table.find(Settings.Combat.Whitelist, Player.Name) then
+			table.insert(Settings.Combat.Whitelist, Player.Name)
+		end
+		if not All then
+			Notify(Player.Name .. " has been added to the whitelist.", {Color = "green"})
+		end
+	else
+		Notify("Player not found.", {Color = "orange"})
+	end
+end
+
+local WhitelistAll = function()
+	for _, Player in ipairs(Players:GetPlayers()) do
+		Whitelist(Player.Name, true)
+	end
+	Notify("Whitelisted all players.", {Color = "green"})
+end
+
+local Blacklist = function(PlayerName, All)
+	local Player = FindPlayer(PlayerName)
+	if Player then
+		local Index = table.find(Settings.Combat.Whitelist, Player.Name)
+		if Index then
+			table.remove(Settings.Combat.Whitelist, Index)
+		end
+		if not All then
+			Notify(Player.Name .. " has been removed from the whitelist.", {Color = "green"})
+		end
+	else
+		Notify("Player not found.", {Color = "red"})
+	end
+end
+
+local BlacklistAll = function()
+	for _, Player in ipairs(Players:GetPlayers()) do
+		Blacklist(Player.Name, true)
+	end
+	Notify("Blacklisted all players.", {Color = "green"})
+end
+
+local GetClosestPlayer = function(studs)
+	local ClosestPlayer = nil
+	local ShortestDistance = studs
+
+	for _, OtherPlayer in ipairs(Players:GetPlayers()) do
+		if OtherPlayer ~= Player then
+			local OtherCharacter = OtherPlayer.Character
+			local Character = Player.Character
+
+			if OtherCharacter and Character then
+				local OtherHumanoid = OtherCharacter:FindFirstChild("Humanoid")
+				local Humanoid = Character:FindFirstChild("Humanoid")
+				local OtherRP = OtherCharacter:FindFirstChild("HumanoidRootPart")
+				local RP = Character:FindFirstChild("HumanoidRootPart")
+
+				if OtherHumanoid and Humanoid and OtherRP and RP and OtherHumanoid.Health > 0 and Humanoid.Health > 0 then
+					local Distance = (OtherRP.Position - RP.Position).Magnitude
+					if Distance < ShortestDistance then
+						ShortestDistance = Distance
+						ClosestPlayer = OtherPlayer
+					end
+				end
+			end
+		end
+	end
+
+	return ClosestPlayer
+end
+
+local function GetTool()
+	if not Player.Character or not Player.Character:FindFirstChild("Humanoid") then return end
+
+	Player.Character.Humanoid:UnequipTools()
+
+	for _, v in ipairs(Player.Backpack:GetChildren()) do
+		if v:IsA("Tool") and v:FindFirstChild("SwordScript") then
+			SelectedTool = v
+			break
+		end
+	end
+
+	if not SelectedTool then Notify("SelectedTool not found.", {Color = "red"}) return end
+
+	SelectedTool.Parent = Player.Character
+end
+
+local TeleportTo = function(player, duration)
+	local Target = FindPlayer(player)
+	if not Target or not Target.Character or not Target.Character:FindFirstChild("HumanoidRootPart") then return end
+	GetTool()
+	game.Workspace.Gravity = 0
+	game.Workspace.Baseplate.CanCollide = false
+	local BeforePos = Player.Character:FindFirstChild("HumanoidRootPart").CFrame
+	Player.Character:FindFirstChild("HumanoidRootPart").CFrame = Target.Character:FindFirstChild("HumanoidRootPart").CFrame * CFrame.new(0, Settings.Combat.TeleportKill.Offset, 0)
+	task.wait(duration)
+	game.Workspace.Gravity = Settings.Misc.Gravity
+	game.Workspace.Baseplate.CanCollide = true
+	Player.Character:FindFirstChild("HumanoidRootPart").CFrame = BeforePos
+	task.wait(0.2)
+end
+
+local SetGetPropertyChangeOnTarget = function()
+	local OriginalTarget = Settings.Combat.TeleportKill.Target
+	if not OriginalTarget then
+		return
+	end
+
+	local Humanoid = OriginalTarget:FindFirstChild("Humanoid")
+	local HumanoidRootPart = OriginalTarget:FindFirstChild("HumanoidRootPart")
+
+	if not Humanoid or not HumanoidRootPart then
+		return
+	end
+
+	if TCFrameConnection then
+		TCFrameConnection:Disconnect()
+		TCFrameConnection = nil
+	end
+
+	TeleportCooldowns[OriginalTarget] = false
+
+	local LastCFrame = HumanoidRootPart.CFrame
+	TCFrameConnection = RunService.RenderStepped:Connect(function()
+		if not OriginalTarget or Settings.Combat.TeleportKill.Target ~= OriginalTarget then
+			TeleportCooldowns[OriginalTarget] = nil
+			TCFrameConnection:Disconnect()
+			TCFrameConnection = nil
+			return
+		end
+
+		if Humanoid.Health <= 0 then
+			TeleportCooldowns[OriginalTarget] = nil
+			TCFrameConnection:Disconnect()
+			TCFrameConnection = nil
+			return
+		end
+
+		if HumanoidRootPart.CFrame ~= LastCFrame and isOutsideSafeZone(HumanoidRootPart.Position) then
+			if Settings.Combat.TeleportKill.AutoTP and not TeleportCooldowns[OriginalTarget] then
+
+				TeleportCooldowns[OriginalTarget] = true
+				TeleportTo(OriginalTarget.Name, Settings.Combat.TeleportKill.Duration)
+
+				task.delay(0.5, function()
+					if Settings.Combat.TeleportKill.Target == OriginalTarget and Humanoid and Humanoid.Health > 0 then
+						TeleportCooldowns[OriginalTarget] = false
+					else
+						TeleportCooldowns[OriginalTarget] = nil
+					end
+				end)
+			end
+		end
+
+		LastCFrame = HumanoidRootPart.CFrame
+	end)
+end
+
+
+
+local HighlightPlayer = function(Character)
+	if Character and Character:FindFirstChild("HumanoidRootPart") then
+		local highlight = Instance.new("Highlight")
+		highlight.Name = "Highlight"
+		highlight.Adornee = Character
+		highlight.FillColor = Color3.new(255, 0, 0)
+		highlight.FillTransparency = 0.9
+		highlight.OutlineColor = Color3.new(255, 0, 0)
+		highlight.OutlineTransparency = 0.9
+		highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		highlight.Parent = Character
+
+		for _, child in ipairs(Character:GetChildren()) do
+			if child:IsA("Accessory") or child:IsA("Tool") then
+				local childHighlight = Instance.new("Highlight")
+				childHighlight.Name = "Highlight"
+				childHighlight.Adornee = child
+				childHighlight.FillColor = Color3.new(255, 0, 0)
+				childHighlight.FillTransparency = 0.9
+				childHighlight.OutlineColor = Color3.new(255, 0, 0)
+				childHighlight.OutlineTransparency = 0.9
+				childHighlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+				childHighlight.Parent = child
+			end
+		end
+	end
+end
+
+local RemoveHighlight = function(Character)
+	if Character then
+		for _, child in ipairs(Character:GetChildren()) do
+			if child:FindFirstChild("Highlight") then
+				child.Highlight:Destroy()
+			end
+		end
+		if Character:FindFirstChild("Highlight") then
+			Character.Highlight:Destroy()
+		end
+	end
+end
+
+local View = function(player, lp)
+	if lp then
+		local Camera = game.Workspace.CurrentCamera
+		if Player.Character and Player.Character:FindFirstChild("Humanoid") then
+			Camera.CameraSubject = Player.Character.Humanoid
+			Camera.CameraType = Enum.CameraType.Custom
+		else
+			Notify("Your character is not loaded!", {Color = "red"})
+		end
+	else
+		local Target = FindPlayer(player)
+		if Target and Target.Character and Target.Character:FindFirstChild("Humanoid") then
+			local Camera = game.Workspace.CurrentCamera
+			Camera.CameraSubject = Target.Character:FindFirstChild("Humanoid")
+			Camera.CameraType = Enum.CameraType.Custom
+		else
+			Notify("Target player not found or their character is not loaded.", {Color = "red"})
+			Settings.Combat.TeleportKill.Target = nil
+			local Camera = game.Workspace.CurrentCamera
+			if Player.Character and Player.Character:FindFirstChild("Humanoid") then
+				Camera.CameraSubject = Player.Character.Humanoid
+				Camera.CameraType = Enum.CameraType.Custom
+			else
+				Notify("Your character is not loaded!", {Color = "red"})
+			end
+		end
+	end
+end
+
+local HandleTargetDeath = function()
+	if Settings.Combat.TeleportKill.Target then
+		View(nil, true)
+		Notify(Settings.Combat.TeleportKill.Target.Name .. " has died.", {Color = "red"})
+		RemoveHighlight(Settings.Combat.TeleportKill.Target)
+		Settings.Combat.TeleportKill.Target = nil
+	end
+end
+
+-- Bypasses
+
+game:GetService("ReplicatedFirst").Static.Superman.Parent = nil
+game:GetService("ReplicatedFirst").Prod.Stats.Parent = nil
+game:GetService("ReplicatedFirst").Static.UIScaleHandler.Parent = nil
+
+--UI Setup
+local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/jjengu/Reuploaded-Librarys/refs/heads/main/Venyx/source.lua"))()
+local Window = Library.new(GetText("MainName"), 5013109572)
+
+Notify("Welcome, " .. FinalName, {Color = "gold", Time = 7})
+
+local Tabs = {
+	Combat = Window:addPage("Combat", 7485051715),
+	Character = Window:addPage("Character", 13285102351),
+	Visuals = Window:addPage("Visuals", 13321848320),
+	Misc = Window:addPage("Misc", 6594776225)
+}
+
+local Sections = {
+	Reach = Tabs.Combat:addSection("Reach"),
+	TeleportKill = Tabs.Combat:addSection("Teleport Kill"),
+	Speed = Tabs.Character:addSection("Speed"),
+	Float = Tabs.Character:addSection("Float"),
+	Fly = Tabs.Character:addSection("Fly"),
+	Aimbot = Tabs.Character:addSection("Aimbot"),
+	Jumpbot = Tabs.Character:addSection("Jumpbot"),
+	ESP = Tabs.Visuals:addSection("ESP"),
+	UI_Modification = Tabs.Visuals:addSection("UI Mods"),
+	Teleports = Tabs.Misc:addSection("Teleports"),
+	World = Tabs.Misc:addSection("World Mods"),
+	Security = Tabs.Misc:addSection("Security"),
+	Sword_Modification = Tabs.Misc:addSection("Sword Mods (BETA)"),
+	Venyx_UI = Tabs.Misc:addSection("Script UI")
+}
+
+-- Elements
+
+Sections.Reach:addToggle("Reach (CBring)", Settings.Combat.Reach.CBring, function(v)
+	Settings.Combat.Reach.CBring = v
+	SaveSettings()
+end)
+
+if loadstring(game:HttpGet("https://raw.githubusercontent.com/jjengu/scripts/refs/heads/main/utils/fti_check.lua"))() then
+	Sections.Reach:addToggle("Reach (FTI)", Settings.Combat.Reach.FTI, function(v)
+		Settings.Combat.Reach.FTI = v
+		SaveSettings()  
+	end)
+else
+	Settings.Combat.Reach.FTI = false
+	SaveSettings()
+end
+
+Sections.Reach:addToggle("Reach (TT)", Settings.Combat.Reach.ToolTeleport, function(v)
+	Settings.Combat.Reach.ToolTeleport = v
+	if not v then
+		UnequipTools()
+	end
+	SaveSettings()  
+end)
+
+Sections.Reach:addDropdown("Reach Type: " .. tostring(Settings.Combat.Reach.Method), {"Reach Type: Circle", "Reach Type: Line"}, function(v)
+	if v == "Reach Type: Circle" then
+		Settings.Combat.Reach.Method = "Circle"
+	elseif v == "Reach Type: Line" then
+		Settings.Combat.Reach.Method = "Line"
+	end
+	SaveSettings()  
+end)
+
+Sections.Reach:addSlider("Detection Radius", Settings.Combat.Reach.Range, 5, 20, function(v)
+	Settings.Combat.Reach.Range = v
+	SaveSettings()  
+end)
+
+Sections.TeleportKill:addToggle("Teleport Kill", Settings.Combat.TeleportKill.Enabled, function(v)
+	Settings.Combat.TeleportKill.Enabled = v
+	SaveSettings()  
+	if not v then
+		if Settings.Combat.TeleportKill.Target then
+			RemoveHighlight(Settings.Combat.TeleportKill.Target)
+			Settings.Combat.TeleportKill.Target = nil
+			View(nil, true)
+		end
+	end
+end)
+
+Sections.TeleportKill:addTextbox("Target", "Username", function(input, focuslost)
+	if focuslost then
+		if Settings.Combat.TeleportKill.Enabled then
+			if Settings.Combat.TeleportKill.Target then
+				RemoveHighlight(Settings.Combat.TeleportKill.Target)
+				Settings.Combat.TeleportKill.Target = nil
+				View(nil, true)
+			end
+			local player = FindPlayer(input)
+			if player and player ~= Player then
+				Settings.Combat.TeleportKill.Target = player.Character
+				HighlightPlayer(Settings.Combat.TeleportKill.Target)
+				SetGetPropertyChangeOnTarget()
+				Notify("Targeting " .. Settings.Combat.TeleportKill.Target.Name .. ".", {Color = "orange"})
+			elseif not player then
+				Notify(input .. " not found.", {Color = "red"})
+				Settings.Combat.TeleportKill.Target = nil
+			elseif player == Player then
+				View(nil, true)
+			end
+		else
+			Notify("TeleportKill not enabled.", {Color = "red"})
+		end
+	end
+end)
+
+Sections.TeleportKill:addToggle("Auto Teleport", Settings.Combat.TeleportKill.AutoTP, function(v)
+	Settings.Combat.TeleportKill.AutoTP = v
+	SaveSettings()  
+end)
+
+Sections.TeleportKill:addSlider("Teleport Height", Settings.Combat.TeleportKill.Offset, -6, 6, function(v)
+	Settings.Combat.TeleportKill.Offset = v
+	SaveSettings()  
+end)
+
+Sections.TeleportKill:addToggle("View Target", Settings.Combat.TeleportKill.ViewTarget, function(v)
+	Settings.Combat.TeleportKill.ViewTarget = v
+	SaveSettings()  
+	if not v then
+		View(nil, true)
+	end
+end)
+
+Sections.TeleportKill:addButton("Teleport", function(v)
+	if Settings.Combat.TeleportKill.Target then
+		TeleportTo(Settings.Combat.TeleportKill.Target.Name, Settings.Combat.TeleportKill.Duration)
+	end
+end)
+
+Window:SelectPage(Window.pages[1], true)
+
+-- Character
+
+Sections.Speed:addToggle("Speed", Settings.Character.Speed.Enabled, function(v)
+	Settings.Character.Speed.Enabled = v
+	SaveSettings()  
+end)
+
+Sections.Speed:addSlider("Value", tostring(Settings.Character.Speed.Value / 0.005), 0, 15, function(v)
+	Settings.Character.Speed.Value = v == 0 and 0 or v * 0.005
+	SaveSettings()  
+end)
+
+Sections.Float:addToggle("Float", Settings.Character.HipHeight.Enabled, function(v)
+	Settings.Character.HipHeight.Enabled = v
+	if v then
+		Player.Character.Humanoid.HipHeight = Settings.Character.HipHeight.Value
+	else
+		Player.Character.Humanoid.HipHeight = 0
+	end
+	SaveSettings()  
+end)
+
+Sections.Float:addSlider("Value", Settings.Character.HipHeight.Value, 0, 13, function(v)
+	if Settings.Character.HipHeight.Enabled then
+		Player.Character.Humanoid.HipHeight = v
+	end
+	Settings.Character.HipHeight.Value = v
+	SaveSettings()  
+end)
+
+Sections.Fly:addToggle("Fly", Settings.Character.Fly.Enabled, function(v)
+	Fly(v)
+	SaveSettings()
+end)
+
+Sections.Fly:addDropdown("Fly Method: " .. tostring(Settings.Character.Fly.Method), {"Fly Method: ControlModule", "Fly Method: MoveDirection"}, function(v)
+	if v == "Fly Method: ControlModule" then
+		Settings.Character.Fly.Method = "ControlModule"
+	elseif v == "Fly Method: MoveDirection" then
+		Settings.Character.Fly.Method = "MoveDirection"
+	end
+	SaveSettings()  
+end)
+
+Sections.Aimbot:addToggle("Aimbot", Settings.Character.Aimbot.Enabled, function(v)
+	Settings.Character.Aimbot.Enabled = v
+	SaveSettings()  
+end)
+
+Sections.Aimbot:addSlider("Aimbot Radius", Settings.Character.Aimbot.Range, 10, 150, function(v)
+	Settings.Character.Aimbot.Range = v
+	SaveSettings()  
+end)
+
+Sections.Aimbot:addSlider("Target Part Offset", Settings.Character.Aimbot.Offset, 0, -3, function(v)
+	Settings.Character.Aimbot.Offset = v
+	SaveSettings()  
+end)
+
+Sections.Aimbot:addDropdown("Target Part: " .. Settings.Character.Aimbot.TargetPart, {"Target Part: Right Arm", "Target Part: HumanoidRootPart"}, function(v)
+	if v == "Target Part: HumanoidRootPart" then
+		Settings.Character.Aimbot.TargetPart = "HumanoidRootPart"
+	elseif v == "Target Part: Right Arm" then
+		Settings.Character.Aimbot.TargetPart = "Right Arm"
+	end
+	SaveSettings()  
+end)
+
+Sections.Jumpbot:addToggle("Jumpbot", Settings.Character.Jumpbot.Enabled, function(v)
+	Settings.Character.Jumpbot.Enabled = v
+	SaveSettings()  
+end)
+
+Sections.Jumpbot:addSlider("Jumpbot Radius", Settings.Character.Jumpbot.Range, 10, 100, function(v)
+	Settings.Character.Jumpbot.Range = v
+	SaveSettings()  
+end)
+
+-- Visual Elements 
+
+Sections.ESP:addButton("Add Spectate Button To Playerlist", function()
+	loadstring(game:HttpGet("https://pastebin.com/raw/1icUk9vD"))()
+end)
+
+task.spawn(function()
+	Sections.UI_Modification:addDropdown("Device Spoof: Placeholder", {"Device Spoof: Controller", "Device Spoof: Mobile", "Device Spoof: Computer"}, function(v)
+		if v == "Device Spoof: Controller" then
+			ReplicatedStorage.Remotes.SetPlatform:FireServer(false, true)
+		elseif v == "Device Spoof: Mobile" then
+			ReplicatedStorage.Remotes.SetPlatform:FireServer(true, true)
+		elseif v == "Device Spoof: Computer" then
+			ReplicatedStorage.Remotes.SetPlatform:FireServer(false, false)
+		end
+		Player.Character:BreakJoints()
+	end)
+end)
+
+Sections.UI_Modification:addButton("Old Overhead UI", function()
+	loadstring(game:HttpGet("https://pastebin.com/raw/whH4JKWL"))()
+end)
+
+Sections.UI_Modification:addToggle("Disable Boards", Settings.Visuals.BoardTransparency, function(v)
+	Settings.Visuals.BoardTransparency = v
+	SaveSettings()  
+end)
+
+--// Misc
+
+Sections.Teleports:addButton("Goto Richest Server", function(v)
+	local Remote = game.ReplicatedStorage.Remotes.GetServerList:InvokeServer()
+	local RichestServer = next(Remote)
+
+	for server, info in pairs(Remote) do
+		if info.TimeInServer > Remote[RichestServer].TimeInServer then
+			RichestServer = server
+		end
+	end
+
+	Player:Kick()
+	game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, RichestServer, Player)
+end)
+
+Sections.Teleports:addButton("Goto Smallest Server", function(v)
+	local Remote = game.ReplicatedStorage.Remotes.GetServerList:InvokeServer()
+	local SmallestServer = next(Remote)
+
+	for server, info in pairs(Remote) do
+		if info.Players < Remote[SmallestServer].Players then
+			SmallestServer = server
+		end
+	end
+
+	Player:Kick()
+	game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, SmallestServer, Player)
+end)
+
+Sections.Teleports:addButton("Rejoin Server", function(v)
+	Player:Kick()
+	game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, game.JobId, Player)
+end)	
+
+Sections.World:addToggle("Expand Soda Hitboxes", Settings.Misc.SodaHitbox, function(v)
+	Settings.Misc.SodaHitbox = v
+	SaveSettings()
+end)
+
+Sections.World:addToggle("Expand Map", Settings.Misc.ExpandMap, function(v)
+	Settings.Misc.ExpandMap = v
+	SaveSettings()
+end)
+
+Sections.World:addSlider("Gravity", Settings.Misc.Gravity, 90, 196, function(v)
+	Settings.Misc.Gravity = v
+	game.Workspace.Gravity = v
+	SaveSettings()
+end)
+
+Sections.World:addColorPicker("Baseplate Color", Color3.fromRGB(49, 138, 43), function(c)
+	game.Workspace.Baseplate.Color = c
+end)
+
+Sections.Security:addToggle("Detect Mods", Settings.Misc.ModDetection.Enabled, function(v)
+	Settings.Misc.ModDetection.Enabled = v
+	SaveSettings()
+	if v then
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p and p:IsInGroup(GroupID) and p:GetRoleInGroup(GroupID) ~= "fan" then 
+				if Settings.Misc.ModDetection.Enabled then
+					if Settings.Misc.ModDetection.Function == "Notify" then
+						Notify(p.Name .. " (" .. p:GetRoleInGroup(GroupID) .. ") is in the game.", {Color = "red"})
+					else
+						while task.wait(.3) do
+							Player:Kick(p.Name .. " (" .. p:GetRoleInGroup(GroupID) .. ") is in the game.")
+						end
+					end
+				end
+			end
+		end
+	end
+end)
+
+Sections.Security:addDropdown("Function: " .. tostring(Settings.Misc.ModDetection.Function), {"Function: Notify", "Function: Kick"}, function(v)
+	if v == "Function: Notify" then
+		Settings.Misc.ModDetection.Function = "Notify"
+	elseif v == "Function: Kick" then
+		Settings.Misc.ModDetection.Function = "Kick"
+	end
+	SaveSettings()  
+end)
+
+Sections.Sword_Modification:addButton("Reset Sword Grip", function()
+	ResetAll()
+end)
+
+Sections.Sword_Modification:addButton("Duel Wield", function()
+	ResetAll()
+	Tools = Player.Backpack:GetChildren()
+	task.wait(.4)
+	if Tools[1] and Tools[2] and Tools[1]:FindFirstChild("SwordScript") and Tools[2]:FindFirstChild("SwordScript") then
+		PlayAnimation(true, 183294396)
+		Tools[1].Parent = Player.Character
+		Tools[2].Parent = Player.Character
+		Tools[2].Grip = CFrame.new(0, -3, -1.5, 0, 0, -1, -1, 0, 0, 0, 1, 01)
+	else
+		Notify("Not enough swords or sodas in your inventory.", {Color = "red"})
+	end
+end)
+
+Sections.Sword_Modification:addButton("Penis Sword.", function()
+	ResetAll()
+	Tools = Player.Backpack:GetChildren()
+	task.wait(.4)
+	if Tools[1] and Tools[1]:FindFirstChild("SwordScript") then
+		SwordP = true
+		PlayAnimation(false)
+		PlayAnimation(true, 168268306, true, 0.4)
+		Tools[1].Parent = Player.Character
+		Tools[1].Grip = CFrame.new(0, 0, -.8, 0, 0, -1, -1, 2, 5, 1, 8, 0)
+	else
+		Notify("Not enough swords or sodas in your inventory.", {Color = "red"})
+	end
+end)
+
+Sections.Sword_Modification:addButton("Jumprope Sword.", function()
+	ResetAll()
+	Tools = Player.Backpack:GetChildren()
+	task.wait(.4)
+	for _, sword in ipairs(Tools) do
+		if sword:FindFirstChild("SwordScript") then
+			sword.Parent = Player.Character
+			sword.Grip = CFrame.new(0.200000003, 0.200000003, JIndex - 4, 0.999932826, 0.0115922792, 8.74227766e-08, 0.0115922792, -0.999932826, 0, 8.74169075e-08, 1.01342923e-09, -1)
+			JIndex = JIndex - 4
+		end
+	end
+end)
+
+Sections.Venyx_UI:addButton("Close UI", function()
+	Window:toggle()
+end)
+
+Sections.Venyx_UI:addKeybind("Toggle UI", Enum.KeyCode.LeftAlt, function()
+	Window:toggle()
+end)
+
+-- Script Handlers
+
+local Commands = {
+	wl = function(Args)
+		local Arg = Args[2] and Args[2]:lower()
+		if Arg:lower() == "all" then
+			WhitelistAll()
+		elseif Arg then
+			Whitelist(Arg)
+		end
+		SaveSettings()
+	end,
+	bl = function(Args)
+		local Arg = Args[2] and Args[2]:lower()
+		if Arg:lower() == "all" then
+			BlacklistAll()
+		elseif Arg then
+			Blacklist(Arg)
+		end
+		SaveSettings()
+	end,
+	st = function(Args)
+		if Args[2] then
+			local Player = FindPlayer(Args[2])
+			if Player then
+				GetStats(Player)
+			end
+		end
+	end
+}
+
+local BoardList = {
+	Boards.SodaTimer.Screen, Boards.XPLeaders.Screen, Boards.SodasLeaders.Screen,
+	Boards.KillsLeaders.Screen, Boards.TimeLeaders.Screen, Boards.SodaBoard.Screen,
+	Boards.SodaLikeCounter.Screen, Boards.SodaInfo.Screen
+}
+
+local HandleReach = function()
+    local Character = Player.Character
+    local PlayerHRP = Character:FindFirstChild("HumanoidRootPart")
+    local Humanoid = Character and Character:FindFirstChild("Humanoid")
+
+    if not Character or not Humanoid or Humanoid.Health == 0 or not PlayerHRP then return end
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= Player and not table.find(Settings.Combat.Whitelist, player.Name) then
+            local Tool = Character:FindFirstChildWhichIsA("Tool")
+            local OtherCharacter = player.Character
+            local OtherHumanoidRootPart = OtherCharacter and OtherCharacter:FindFirstChild("HumanoidRootPart")
+            local PlayerDirection = PlayerHRP.CFrame.LookVector
+
+            if Tool and Tool:FindFirstChild("Handle") and Tool:FindFirstChild("SwordScript") and OtherCharacter and OtherHumanoidRootPart then
+                local Distance = (Character:FindFirstChild("HumanoidRootPart").Position - OtherHumanoidRootPart.Position).Magnitude
+                local DirectionToTarget = (OtherHumanoidRootPart.Position - PlayerHRP.Position).unit
+                local DotProduct = PlayerDirection:Dot(DirectionToTarget)
+
+                local Limbs = {
+                    OtherCharacter:FindFirstChild("Left Arm"),
+                    OtherCharacter:FindFirstChild("Right Arm"),
+                    OtherCharacter:FindFirstChild("Left Leg"),
+                    OtherCharacter:FindFirstChild("Right Leg"),
+                    OtherCharacter:FindFirstChild("Torso"),
+                    OtherCharacter:FindFirstChild("Head"),
+                }
+
+                if Settings.Combat.Reach.Method == "Line" then
+                    if DotProduct > 0.8 then
+                        if Distance <= Settings.Combat.Reach.Range then
+                            task.spawn(function()
+                                if Settings.Combat.Reach.CBring then
+                                    for _, limb in ipairs(Limbs) do
+                                        if limb and limb.Name ~= "Head" and limb.Name ~= "Torso" and limb.Name ~= "Right Arm" then
+                                            limb:BreakJoints()
+                                            limb.CFrame = Tool.Handle.CFrame
+                                            limb.Anchored = true
+                                            limb.Transparency = 0
+                                        end
+                                    end
+                                end
+                            end)
+
+                            task.spawn(function()
+                                if Settings.Combat.Reach.FTI then
+                                    for _, limb in ipairs(Limbs) do
+                                        if limb then
+                                            for _ = 1, 2 do
+                                                firetouchinterest(Tool.Handle, limb, 0)
+                                                firetouchinterest(Tool.Handle, limb, 1)
+                                            end
+                                        end
+                                    end
+                                end
+                            end)
+
+                            if Settings.Combat.Reach.ToolTeleport then
+                                local ClosestPlayer = GetClosestPlayer(Settings.Combat.Reach.Range)
+                                if ClosestPlayer and ClosestPlayer.Character and not table.find(Settings.Combat.Whitelist, ClosestPlayer.Name) then
+                                    local ClosestHRP = ClosestPlayer.Character:FindFirstChild("HumanoidRootPart")
+                                    if ClosestHRP then
+                                        Tool:BreakJoints()
+                                        Tool.Handle.CFrame = ClosestHRP.CFrame
+                                    end
+                                end
+                            end
+                        end
+                    end
+                elseif Settings.Combat.Reach.Method == "Circle" then
+                    if Distance <= Settings.Combat.Reach.Range then
+                        task.spawn(function()
+                            if Settings.Combat.Reach.CBring then
+                                for _, limb in ipairs(Limbs) do
+                                    if limb and limb.Name ~= "Head" and limb.Name ~= "Torso" and limb.Name ~= "Right Arm" then
+                                        limb:BreakJoints()
+                                        limb.CFrame = Tool.Handle.CFrame
+                                        limb.Anchored = true
+                                        limb.Transparency = 0
+                                    end
+                                end
+                            end
+                        end)
+
+                        task.spawn(function()
+                            if Settings.Combat.Reach.FTI then
+                                for _, limb in ipairs(Limbs) do
+                                    if limb then
+                                        for _ = 1, 2 do
+                                            firetouchinterest(Tool.Handle, limb, 0)
+                                            firetouchinterest(Tool.Handle, limb, 1)
+                                        end
+                                    end
+                                end
+                            end
+                        end)
+
+                        if Settings.Combat.Reach.ToolTeleport then
+                            local ClosestPlayer = GetClosestPlayer(Settings.Combat.Reach.Range)
+                            if ClosestPlayer and ClosestPlayer.Character and not table.find(Settings.Combat.Whitelist, ClosestPlayer.Name) then
+                                local ClosestHRP = ClosestPlayer.Character:FindFirstChild("HumanoidRootPart")
+                                if ClosestHRP then
+                                    Tool:BreakJoints()
+                                    Tool.Handle.CFrame = ClosestHRP.CFrame
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+RunService.Heartbeat:Connect(HandleReach)
+
+RunService.RenderStepped:Connect(function(DTime)
+	if SwordP then
+		Time = Time + DTime 
+		if Time >= .8 then
+			PlayAnimation(true, 72042024, false)
+			Time = 0
+		end
+	end
+end)
+
+RunService.Heartbeat:Connect(function()
+    Character = Player.Character
+    if Settings.Character.Speed.Enabled then
+        if Character and Character:FindFirstChild("HumanoidRootPart") and Character:FindFirstChild("Humanoid") then
+            Character:FindFirstChild("HumanoidRootPart").CFrame = Character:FindFirstChild("HumanoidRootPart").CFrame + Character.Humanoid.MoveDirection * Settings.Character.Speed.Value
+        end
+    end
+
+    if Character:FindFirstChild("HumanoidRootPart") and Character.HumanoidRootPart.Position.Y > 23.5 then
+        Character.HumanoidRootPart.CFrame = CFrame.new(Character.HumanoidRootPart.Position.X, 23.5, Character.HumanoidRootPart.Position.Z) * CFrame.Angles(Character.HumanoidRootPart.CFrame:ToEulerAnglesXYZ())
+    end
+
+    if Settings.Combat.TeleportKill.Target then
+        if not Settings.Combat.TeleportKill.Target:FindFirstChild("Humanoid") or Settings.Combat.TeleportKill.Target.Humanoid.Health <= 0 then
+            HandleTargetDeath()
+        else
+            if Settings.Combat.TeleportKill.ViewTarget then
+                if Settings.Combat.TeleportKill.Target then
+                    View(Settings.Combat.TeleportKill.Target.Name)
+                end
+            end
+        end
+    end
+
+    for _, Board in ipairs(BoardList) do
+        Board.ScreenUI.Enabled = not Settings.Visuals.BoardTransparency
+        Board.Transparency = Settings.Visuals.BoardTransparency and 1 or 0.6
+    end
+
+    if Settings.Character.Aimbot.Enabled then
+        Look()
+    end
+
+    if Settings.Character.Jumpbot.Enabled then
+        Jump()
+    end
+
+    if Settings.Misc.ExpandMap then
+        game.Workspace.Baseplate.Size = Vector3.new(9999, 10, 9999)
+    else
+        game.Workspace.Baseplate.Size = GetMapSize(#Players:GetPlayers())
+    end
+
+    pcall(function()
+        for _, v in ipairs(game.Workspace.Terrain:GetDescendants()) do
+            if v.Name == "OrbTemplate" then
+                if Settings.Misc.SodaHitbox then
+                    v.Body.Size = Vector3.new(6, 6, 6)
+                else
+                    v.Body.Size = Vector3.new(1.5, 1.5, 1.5)
+                end
+            end
+        end
+    end)
+end)
+
+Players.PlayerAdded:Connect(function(p)
+	if p:IsInGroup(GroupID) and p:GetRoleInGroup(GroupID) ~= "fan" then 
+		if Settings.Misc.ModDetection.Enabled then
+			if Settings.Misc.ModDetection.Function == "Notify" then
+				Notify(p.Name .. " (" .. p:GetRoleInGroup(GroupID) .. ") has joined the game.", {Color = "red"})
+			else
+				while task.wait(.3) do
+					Player:Kick(p.Name .. " (" .. p:GetRoleInGroup(GroupID) .. ") has joined the game.")
+				end
+			end
+		end
+	end
+end)
+
+Player.Chatted:Connect(function(Message)
+	if Message then
+		local CommandPart = Message:sub(1, 3):lower() == "/e " and Message:sub(4) or Message
+		if CommandPart:sub(1, #Settings.Prefix):lower() == Settings.Prefix then
+			local Args = CommandPart:sub(#Settings.Prefix + 1):split(" ")
+			local Command = Commands[Args[1]:lower()]
+			if Command then
+				Command(Args)
+			end
+		end
+	end
+end)
+
+Mouse.KeyDown:Connect(function(Key)
+	local Key = Key:lower()
+	if Settings.Combat.TeleportKill.Enabled then
+		if Key == Settings.Combat.TeleportKill.LockedKeybind then
+			local Target = Mouse.Target
+			local Character = Target and Target.Parent
+
+			while Character and not Character:FindFirstChild("Humanoid") do
+				Character = Character.Parent
+			end
+
+			if Character and Character:FindFirstChild("Humanoid") and Character:FindFirstChild("Humanoid").Health ~=0 then
+				if Settings.Combat.TeleportKill.Target then
+					RemoveHighlight(Settings.Combat.TeleportKill.Target)
+					if Settings.Combat.TeleportKill.Target == Character then
+						Settings.Combat.TeleportKill.Target = nil
+						View(nil, true)
+						return
+					end
+				end
+				Settings.Combat.TeleportKill.Target = Character
+				HighlightPlayer(Settings.Combat.TeleportKill.Target)
+				SetGetPropertyChangeOnTarget()
+				Notify("Targeting " .. Settings.Combat.TeleportKill.Target.Name .. ".", {Color = "orange"})
+			elseif Settings.Combat.TeleportKill.Target then
+				RemoveHighlight(Settings.Combat.TeleportKill.Target)
+				Settings.Combat.TeleportKill.Target = nil
+				View(nil, true)
+			end
+		elseif Key == Settings.Combat.TeleportKill.TPKeybind and Settings.Combat.TeleportKill.Target then
+			TeleportTo(Settings.Combat.TeleportKill.Target.Name, Settings.Combat.TeleportKill.Duration)
+		end
+	end
+end)
+
+for _, p in ipairs(Players:GetPlayers()) do
+	if p and p:IsInGroup(GroupID) and p:GetRoleInGroup(GroupID) ~= "fan" then 
+		if Settings.Misc.ModDetection.Enabled then
+			if Settings.Misc.ModDetection.Function == "Notify" then
+				Notify(p.Name .. " (" .. p:GetRoleInGroup(GroupID) .. ") is in the game.", {Color = "red"})
+			else
+				while task.wait(.3) do
+					Player:Kick(p.Name .. " (" .. p:GetRoleInGroup(GroupID) .. ") is in the game.")
+				end
+			end
+		end
+	end
+end
+
+Player.CharacterAdded:Connect(OnCharacter)
+game.Workspace.Gravity = Settings.Misc.Gravity
+if Settings.Character.HipHeight.Enabled then
+	Player.Character:WaitForChild("Humanoid").HipHeight = Settings.Character.HipHeight.Value
+end
+Fly(Settings.Character.Fly.Enabled)
